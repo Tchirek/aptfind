@@ -51,6 +51,8 @@ class Site:
     supplement: str | None = None
     # 校园建筑的人工标定（ArcGIS Pro 导出的 GeoJSON，name/height）；有则替换校园内的 CBMF/补充楼
     school_buildings: Path | None = None
+    # 单栋建筑的高度覆盖（公开资料明确层数、但 CBMF 高度明显失真的楼）；按楼名匹配
+    building_heights: Path | None = None
     credits: tuple[str, ...] = ()
 
     @property
@@ -120,10 +122,12 @@ SUINING_SITE = Site(
     campus_keywords=("师范大学",),
     supplement="overture",
     school_buildings=SUINING / "school_buildings.geojson",
+    building_heights=SUINING / "building_heights.csv",
     credits=(
         "建筑：CBMF 影像较早；用 Overture Maps（2026-11-18 发布版，East Asian Buildings，CC BY 4.0）"
         "补了 CBMF 没有的楼；川师大遂宁校区改用本机 ArcGIS Pro 的学校建筑标定（Ver2BDS，63 个建筑/构件，"
-        "带名称与高度）替换校园内的 CBMF/Overture 轮廓，校区以外的楼仍按 CBMF 与 Overture 的数据",
+        "带名称与高度）替换校园内的 CBMF/Overture 轮廓，校区以外的楼仍按 CBMF 与 Overture 的数据；"
+        "市民中心与敏捷·锦绣源著/珑玥府按公开资料校正层数",
         "房价、租金：房天下、安居客等平台公开的小区页与挂牌信息，2026 年 11 月读取；"
         "房价为小区挂牌参考价，租金为整租折算",
         "车流人流：沿用既有的时间规律（成都交管与地铁的分时规律、国务院节假日安排、学校校历）推算，"

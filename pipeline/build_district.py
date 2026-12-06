@@ -1107,6 +1107,25 @@ def main() -> None:
     print(f"  楼高校正：{dict(raised)}", file=sys.stderr)
     print(f"  高层小区里的附属小楼（不算住宅）：{sum(annex.values())} 栋 {dict(annex)}", file=sys.stderr)
 
+    # ---------------- 单栋高度覆盖（公开资料明确层数、CBMF 高度失真的公共建筑）
+    if SITE.building_heights and SITE.building_heights.exists():
+        overrides = read_csv(SITE.building_heights, "name")
+        applied = 0
+        for b in buildings:
+            key = b.get("label")
+            if not key or key not in overrides:
+                continue
+            try:
+                floors = int(overrides[key]["floors"])
+                height = float(overrides[key]["height_m"])
+            except (KeyError, ValueError):
+                continue
+            b["floors"] = floors
+            b["height"] = height
+            b["src"] = "plan"
+            applied += 1
+        print(f"  单栋高度覆盖：{applied} 栋", file=sys.stderr)
+
     # ---------------- 设施
     pois: list[dict] = []
     for p in amap.load_pois(AMAP_RAW):
