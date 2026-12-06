@@ -47,6 +47,8 @@ class Site:
     amap_wider: dict[str, float] | None
     # 认定校园地块的关键词，全部命中才算（用于校园边界与无名楼清单）
     campus_keywords: tuple[str, ...]
+    # 建筑轮廓的补充来源；None 表示只用 CBMF（狮子山保持原样）
+    supplement: str | None = None
     credits: tuple[str, ...] = ()
 
     @property
@@ -114,9 +116,11 @@ SUINING_SITE = Site(
     amap_wide=dict(south=30.489, west=105.545, north=30.581, east=105.664),
     amap_wider=dict(south=30.458, west=105.515, north=30.612, east=105.695),
     campus_keywords=("师范大学",),
+    supplement="overture",
     credits=(
-        "建筑：CBMF 的影像未覆盖 2023 年启用的川师大遂宁校区，校园内只识别到少量建筑；"
-        "其余建筑按 CBMF 足迹与遥感高度计算，高层住宅按公开楼栋数、户数与容积率校正",
+        "建筑：CBMF 影像较早；用 Overture Maps（2026-11-18 发布版，East Asian Buildings，CC BY 4.0）"
+        "补了 CBMF 没有的楼，但川师大遂宁校区的大部分新建筑在 CBMF、OSM 与 Overture 的开放数据里都没有，"
+        "校区只能显示开放数据里的少量轮廓；重叠处保留 CBMF 楼高，缺少高度的补充楼按同位置 CBMF 或邻近楼高推算",
         "房价、租金：房天下、安居客等平台公开的小区页与挂牌信息，2026 年 11 月读取；"
         "房价为小区挂牌参考价，租金为整租折算",
         "车流人流：沿用既有的时间规律（成都交管与地铁的分时规律、国务院节假日安排、学校校历）推算，"

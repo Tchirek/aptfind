@@ -477,6 +477,152 @@ def name_roads(
     return names, points
 
 
+OVERTURE_CLASS = {
+    "residential": "R",
+    "house": "R",
+    "apartments": "R",
+    "commercial": "C",
+    "retail": "C",
+    "office": "C",
+    "hotel": "C",
+    "education": "E",
+    "school": "E",
+    "university": "E",
+    "college": "E",
+    "medical": "M",
+    "hospital": "M",
+    "health": "M",
+    "government": "G",
+    "civic": "G",
+    "industrial": "I",
+    "warehouse": "I",
+    "factory": "I",
+}
+
+
+def _median(values: list[float]) -> float | None:
+    values = sorted(values)
+    return values[len(values) // 2] if values else None
+
+
+def supplement_overture(
+    buildings: list[dict],
+    rows: list[dict],
+    core_local,
+    water_union,
+) -> tuple[list[dict], list, Counter]:
+    """把 Overture 轮廓并进 CBMF。
+
+    - 两边是同一栋楼时保留 CBMF（它的楼高更可靠），不重复画；
+    - Overture 明显更大、把 CBMF 的小足迹包在里面时，去掉小足迹、用 Overture 的轮廓，
+      高度沿用被包住的 CBMF 楼高；
+    - 只在 Overture 里出现的楼，优先用 Overture 的 height/num_floors，否则取 250 m 内
+      CBMF 楼高的中位数，没有邻近楼就用片中位高。
+    """
+    original = buildings
+    tree = STRtree([b["poly"] for b in buildings])
+    fallback = _median([b["height"] for b in buildings if b["cls"] == "R" or b["core"]]) or 9.0
+    remove: set[int] = set()
+    added: list[dict] = []
+    wgs: list = []
+    stats: Counter = Counter()
+
+    for row in rows:
+        try:
+            geom = shapely.wkt.loads(row["wkt"])
+        except shapely.errors.ShapelyError:
+            stats["坏轮廓"] += 1
+            continue
+        for poly in explode_polygons(geom):
+            p = to_local(poly)
+            if p.area < MIN_AREA:
+                stats["面积过小"] += 1
+                continue
+            p = shapely.geometry.polygon.orient(p.simplify(SIMPLIFY, preserve_topology=True), 1.0)
+            if p.is_empty or not p.is_valid or p.area < MIN_AREA:
+                stats["面积过小"] += 1
+                continue
+            if min_width(p) < MIN_WIDTH:
+                stats["细长碎片"] += 1
+                continue
+            if not water_union.is_empty and p.intersects(water_union):
+                if p.intersection(water_union).area / p.area > MAX_WATER_OVERLAP:
+                    stats["落在水面上"] += 1
+                    continue
+
+            overlaps: list[tuple[int, float, float, float]] = []
+            for j in tree.query(p, predicate="intersects"):
+                other = original[int(j)]["poly"]
+                inter = other.intersection(p).area
+                if inter > 0:
+                    overlaps.append((int(j), inter, inter / other.area, inter / p.area))
+            covered = (
+                shapely.union_all([original[i]["poly"].intersection(p) for i, _, _, _ in overlaps]).area
+                if overlaps
+                else 0.0
+            )
+            replace = covered / p.area > 0.55
+            # CBMF 的小足迹被 Overture 的大轮廓包住（新校区常见）：轮廓明显大于被包住的
+            # 单栋 CBMF 时用 Overture，只把被包住的 CBMF 小楼去掉；两边大小接近时保留 CBMF。
+            if replace and not (
+                p.area > 1.15 * max(original[i]["poly"].area for i, _, _, _ in overlaps)
+                and all(original[i]["src"] not in ("survey", "plan") for i, _, _, _ in overlaps)
+            ):
+                stats["CBMF 已覆盖"] += 1
+                continue
+
+            best = max(overlaps, key=lambda t: t[1], default=None)
+            if best is not None and best[2] >= 0.3:
+                height = original[best[0]]["height"]
+                src = original[best[0]]["src"]
+                stats["沿用 CBMF 楼高"] += 1
+            elif replace and overlaps:
+                height = _median([original[i]["height"] for i, _, _, _ in overlaps]) or fallback
+                src = "cbmf"
+                stats["沿用 CBMF 楼高"] += 1
+            elif row.get("height") and row["height"] > 0:
+                height = float(row["height"])
+                src = "overture"
+                stats["Overture 高度"] += 1
+            elif row.get("floors") and row["floors"] > 0:
+                height = float(row["floors"]) * FLOOR_HEIGHT
+                src = "overture"
+                stats["Overture 层数"] += 1
+            else:
+                near: list[tuple[float, float]] = []
+                for j in tree.query(p.centroid.buffer(250), predicate="intersects"):
+                    d = original[int(j)]["poly"].distance(p.centroid)
+                    if d <= 250:
+                        near.append((d, original[int(j)]["height"]))
+                near.sort()
+                height = _median([v for _, v in near[:8]]) or fallback
+                src = "overture"
+                stats["邻近楼高推算"] += 1
+
+            for i, _, cover_c, _ in overlaps:
+                if cover_c > 0.55 and original[i]["src"] not in ("survey", "plan"):
+                    remove.add(i)
+
+            added.append(
+                {
+                    "id": f"ov-{row['id']}",
+                    "poly": p,
+                    "height": height,
+                    "floors": max(1, round(height / FLOOR_HEIGHT)),
+                    "cls": OVERTURE_CLASS.get((row.get("class") or "").lower(), "U"),
+                    "src": src,
+                    "core": bool(core_local.contains(p.centroid)),
+                    "label": row.get("name"),
+                }
+            )
+            wgs.append(poly)
+
+    stats["补入"] = len(added)
+    stats["删去重复"] = len(remove)
+    kept = [b for i, b in enumerate(original) if i not in remove]
+    return kept + added, wgs, stats
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
@@ -579,6 +725,20 @@ def main() -> None:
             b["src"] = "survey"
         b["floors"] = max(1, round(b["height"] / FLOOR_HEIGHT))
 
+    # ---------------- 补充建筑轮廓
+    overture_wgs: list = []
+    if SITE.supplement == "overture":
+        import overture
+
+        rows_overture = overture.load(
+            SITE,
+            {"south": outer.south, "west": outer.west, "north": outer.north, "east": outer.east},
+        )
+        buildings, overture_wgs, odiag = supplement_overture(
+            buildings, rows_overture, core_local, water_union
+        )
+        print(f"补充建筑（Overture）：{dict(odiag)}", file=sys.stderr)
+
     # ---------------- 地形
     terrain_cache = RAW / "terrain.npz"
     if terrain_cache.exists():
@@ -586,6 +746,7 @@ def main() -> None:
         grid = terrain.TerrainGrid(float(t["x0"]), float(t["y0"]), float(t["step"]), t["z"], float(t["base"]))
     else:
         polys_wgs = [p for r in rows for p in explode_polygons(r["geometry"])]
+        polys_wgs += overture_wgs
         grid, diag = terrain.build_terrain((outer.west, outer.south, outer.east, outer.north), polys_wgs, xy_local)
         np.savez(terrain_cache, x0=grid.x0, y0=grid.y0, step=grid.step, z=grid.z, base=grid.base)
         print(f"地形：{json.dumps(diag, ensure_ascii=False)}", file=sys.stderr)
@@ -753,7 +914,11 @@ def main() -> None:
 
     for i, b in enumerate(buildings):
         b["compound"] = remap[member[i]] if i in member else None
-        label = overrides.get(b["id"], {}).get("name") or (labels[i][1] if i in labels else None)
+        label = (
+            overrides.get(b["id"], {}).get("name")
+            or (labels[i][1] if i in labels else None)
+            or b.get("label")
+        )
         if label:
             cname = compounds[b["compound"]]["name"] if b["compound"] is not None else None
             label = strip_compound(label, cname)
@@ -774,6 +939,19 @@ def main() -> None:
         b["cls"] = "E" if kind == "school" else "C"
         reclassed[kind] += 1
     print(f"  按地块类型改正的住宅楼：{dict(reclassed)}", file=sys.stderr)
+    # Overture 没带用途的楼，按所在地块补：住宅地块算住宅，校园算教育，其余保持其他
+    inferred: Counter = Counter()
+    for b in buildings:
+        if b["src"] != "overture" or b["cls"] != "U" or b["compound"] is None:
+            continue
+        kind = compounds[b["compound"]]["kind"]
+        if kind == "residential":
+            b["cls"] = "R"
+            inferred["住宅"] += 1
+        elif kind == "school":
+            b["cls"] = "E"
+            inferred["教育"] += 1
+    print(f"  按地块补用途的补充楼：{dict(inferred)}", file=sys.stderr)
 
     # ---------------- 楼高校正
     # CBMF 的高度由遥感反演，高层普遍被压低（OSM 标了 35、38 层的塔楼在 CBMF 里只有 7–14 层）。

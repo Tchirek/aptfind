@@ -285,7 +285,7 @@ export function livabilityFacts(ctx: LivabilityContext, building: number): Livab
     roads: roadDistances(ctx.district.roads, x, y),
     railMeters: railDistance(ctx.district.rails, x, y),
     floors: floorsOf(b.height),
-    floorsEstimated: b.source === 'cbmf' || b.source === 'plan',
+    floorsEstimated: b.source === 'cbmf' || b.source === 'plan' || b.source === 'overture',
     builtYear: builtYearOf(ctx.district, b.compound),
     foodAdjacent: adjacentFood(ctx.district, ring),
     property: propertyOf(ctx.district, b.compound),

@@ -19,8 +19,9 @@ import { Timeline } from './Timeline';
 import { SHEET_QUERY, useMedia } from './useMedia';
 import { ViewSection } from './ViewSection';
 
-/** 遥感反演或按户数推算的楼高，层数前加一个小小的 ~ */
-export const floorsEstimated = (b: Building) => b.source === 'cbmf' || b.source === 'plan';
+/** 遥感反演、按户数推算或补充轮廓估的楼高，层数前加一个小小的 ~ */
+export const floorsEstimated = (b: Building) =>
+  b.source === 'cbmf' || b.source === 'plan' || b.source === 'overture';
 
 function Floors({ b }: { b: Building }) {
   return (
