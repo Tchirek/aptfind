@@ -1,5 +1,10 @@
 # Sentinel-2 建筑推断试点（遂宁校区 + 河东一期）
 
+> 校区候选已废弃：这次 10 m 影像试点把操场等误检成楼，校区已改用本机 ArcGIS Pro 的
+> `Ver2BDS` 校园建筑标定（见 `pipeline/suining/school_buildings.geojson`）。`campus-candidates.*`
+> 与合并文件已撤下；`hedong-candidates.*` 仅保留作试点记录。
+
+
 只做候选，不写进 `public/data`。用于判断“开放权重模型 + 较新卫星影像”能不能补出可用的建筑轮廓。
 
 ## 数据与方法
@@ -12,7 +17,7 @@
 
 ## 结果
 
-- 校区：5 个候选，1200/1700/1400/900/500 ㎡，概率 0.62–0.85；其中 1400、1700 ㎡ 紧贴校区，500 ㎡ 在梅苑附近，900 ㎡ 靠近遂宁东服务区。
+- 校区候选已撤下：这次 10 m 影像把操场、服务区等误检成楼，不能用来改校区；校区已改用 `Ver2BDS` 标定。
 - 河东一期：12 个候选，300–1200 ㎡，概率 0.49–0.96；分布在东海岸、尚城雅庭/澜庭、中铁龙城/尚城、奥城花园南区、遂宁电力公司附近。
 - 叠加图：蓝线是现有 CBMF/Overture 轮廓，红线是模型候选。
 
@@ -25,8 +30,7 @@
 ## 文件
 
 - `pipeline/pilot_s2_buildings.py`：完整脚本（下载影像、训练、预测、出图）。
-- `pipeline/pilot/out/campus-candidates.geojson`、`hedong-candidates.geojson`、`candidates.geojson`
-- `pipeline/pilot/out/campus-candidates.png`、`hedong-candidates.png`
+- `pipeline/pilot/out/hedong-candidates.geojson`、`hedong-candidates.png`
 - 模型与影像缓存：`pipeline/raw/suining/pilot/`（不进仓库）
 
 重跑：`python pipeline/pilot_s2_buildings.py`。依赖 `torch`、`segmentation-models-pytorch`、`rasterio`、`shapely`、`scipy`。
