@@ -61,7 +61,7 @@ export function ReachSection({ building }: { building: number }) {
     );
   }
 
-  const { area15, area30, stations, near, far, budget } = reach;
+  const { area15, area30, hasMetro, stations, near, far, budget } = reach;
   // 收起时只看最近的 6 站（stations 已按出站时间排好），再按线路归组
   const visibleStations = groupByRoute(expanded ? stations : stations.slice(0, 6));
   const hasMore = stations.length > 6;
@@ -87,7 +87,7 @@ export function ReachSection({ building }: { building: number }) {
         </div>
         <div className="reach-legend-row">
           <span className="reach-swatch" style={{ background: '#73bfc5' }} />
-          <span className="reach-name">30 分钟 · 步行 + 地铁</span>
+          <span className="reach-name">{hasMetro ? '30 分钟 · 步行 + 地铁' : '30 分钟步行'}</span>
           <span className="reach-area mono">{formatArea(area30)}</span>
         </div>
       </div>

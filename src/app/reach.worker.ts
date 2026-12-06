@@ -49,6 +49,8 @@ export interface ReachPayload {
   /** 15 分钟步行、30 分钟步行 + 地铁可达的面积（平方米） */
   area15: number;
   area30: number;
+  /** 片区所在城市有没有地铁；没有时 30 分钟只算步行 */
+  hasMetro: boolean;
   /** 坐地铁能在 30 分钟内出站的车站 */
   stations: ReachStation[];
   trails: Trail[];
@@ -161,6 +163,7 @@ const api = {
       far: farGrid && farField ? pack(farGrid, farField) : null,
       area15: nearGrid && nearField ? reachableArea(nearField, nearGrid, 0, 15) : 0,
       area30: farGrid && farField ? reachableArea(farField, farGrid, 1, budget) : 0,
+      hasMetro: region.lines.length > 0,
       stations: iso.stations.map((s) => {
         const st = region.stations[s.station];
         return {

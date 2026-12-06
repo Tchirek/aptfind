@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SITE_KEY, SITES, type SiteKey, siteHref } from '../app/site';
 import { useApp } from '../app/store';
 import { TRAFFIC_LEVELS } from '../engine/flows';
 import { PROFILE_KEYS, PROFILES } from '../engine/profiles';
@@ -59,6 +60,26 @@ function Toggle({
       </span>
       {label}
     </button>
+  );
+}
+
+/** 片区：换城市/片区要重载该片区的一整套数据，所以整页刷新 */
+function SitePicker() {
+  const go = (key: SiteKey) => {
+    if (key !== SITE_KEY) location.href = siteHref(key);
+  };
+  return (
+    <div className="layers-row">
+      <div className="layers-title">片区</div>
+      <div className="lg-sites" role="radiogroup" aria-label="片区">
+        {(Object.keys(SITES) as SiteKey[]).map((key) => (
+          <label key={key} className={SITE_KEY === key ? 'on' : ''} title={SITES[key].description}>
+            <input type="radio" name="site" checked={SITE_KEY === key} onChange={() => go(key)} />
+            {SITES[key].label}
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -130,6 +151,7 @@ export function Layers() {
         </button>
         {open && (
           <div className="panel layers-pop">
+            <SitePicker />
             <div className="layers-row">
               <div className="layers-title">图层</div>
               <Toggle

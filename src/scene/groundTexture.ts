@@ -44,8 +44,8 @@ export function terrainExtent(d: District): GroundExtent {
   };
 }
 
-/** 识别川师狮子山校区：边界加粗 */
-export const isCampus = (name: string) => name.includes('师范大学') && name.includes('狮子山');
+/** 识别川师校区（狮子山、遂宁等）：边界加粗 */
+export const isCampus = (name: string) => name.includes('师范大学');
 
 export interface GroundTextures {
   map: CanvasTexture;

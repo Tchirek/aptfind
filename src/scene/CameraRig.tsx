@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { type Camera, type PerspectiveCamera, Vector3 } from 'three';
 import type { SceneData } from '../app/data';
 import { selectedBuilding, useApp } from '../app/store';
+import type { District } from '../engine/district';
 import { centroid } from './Buildings';
 import { enuToWorld } from './coords';
 import { mapInsets } from './mapInsets';
@@ -20,16 +21,27 @@ export const MAX_DISTANCE = 2800;
 const FOCUS_DISTANCE = 3600;
 /** 选中了楼时，目标点可以比这栋楼离片区中心再远多少米：给详情面板让位 */
 const FOCUS_MARGIN = 520;
-/** 建筑铺到片区中心外约 1450 m */
-const BUILT_EXTENT = 1450;
+/** 狮子山的地形铺到片区中心外约 1450 m；更大的片区按地形实际范围放宽 */
+export function builtExtent(d: District): number {
+  const t = d.terrain;
+  const maxX = Math.max(Math.abs(t.x0), Math.abs(t.x0 + (t.nx - 1) * t.step));
+  const maxY = Math.max(Math.abs(t.y0), Math.abs(t.y0 + (t.ny - 1) * t.step));
+  return Math.max(1450, maxX, maxY);
+}
+
+/** 镜头能退到的最远距离，随片区尺度放宽 */
+export function maxDistance(d: District): number {
+  return Math.max(MAX_DISTANCE, builtExtent(d) * 1.3);
+}
+
 /**
  * 目标点离片区中心最远多少米：镜头看到的半幅越大（离得远、屏幕宽），就越要靠近中间，
  * 这样画面边缘才不会露出片区外的空地。
  */
-function panRange(dist: number, camera: Camera): number {
+function panRange(dist: number, camera: Camera, extent: number): number {
   const { fov, aspect } = camera as PerspectiveCamera;
   const half = dist * Math.tan((fov * Math.PI) / 360) * Math.max(aspect, 1.2);
-  return Math.max(180, BUILT_EXTENT - 0.9 * half);
+  return Math.max(180, extent - 0.9 * half);
 }
 /** 离得越远，俯角要越大，不然视线越过片区看到地平线 */
 function polarLimit(dist: number): number {
@@ -69,10 +81,11 @@ export function CameraRig({ data }: { data: SceneData }) {
     toTarget: Vector3;
   } | null>(null);
 
+  const extent = builtExtent(data.district);
   const limits = (dist: number) => {
     if (wide.current) return wide.current;
-    const range = panRange(dist, camera);
-    if (focus.current === null) return { maxDistance: MAX_DISTANCE, range };
+    const range = panRange(dist, camera, extent);
+    if (focus.current === null) return { maxDistance: maxDistance(data.district), range };
     return { maxDistance: FOCUS_DISTANCE, range: Math.max(range, focus.current + FOCUS_MARGIN) };
   };
 

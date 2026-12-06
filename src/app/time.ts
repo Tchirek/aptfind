@@ -16,8 +16,8 @@ import {
 } from '../engine/solar';
 import type { DaySpec } from '../engine/sunlight';
 
-/** 片区中心，场景的太阳位置按这里算 */
-export const SITE = { lat: 30.616, lon: 104.12 } as const;
+/** 片区中心，场景的太阳位置按这里算；数据加载后由 data.ts 改成片区原点 */
+export const SITE = { lat: 30.616, lon: 104.12 };
 
 const MS_PER_MINUTE = 60_000;
 

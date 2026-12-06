@@ -13,6 +13,8 @@ import { loadRegion, type Region, stationLines } from '../engine/region';
 import { SunlightEngine } from '../engine/sunlight';
 import { type SnappedPoi, snapPois, WalkGraph } from '../engine/walk';
 import { allEntrances } from './entrances';
+import { SITE } from './site';
+import { SITE as SOLAR_SITE } from './time';
 
 export interface SceneData {
   district: District;
@@ -37,13 +39,17 @@ interface SunlightMeta {
 }
 
 const base = import.meta.env.BASE_URL;
+const dataDir = `${base}${SITE.dataDir}`;
+
+document.title = SITE.title;
+document.querySelector('meta[name="description"]')?.setAttribute('content', SITE.description);
 
 async function load(): Promise<SceneData> {
   const [district, meta, bin, liv] = await Promise.all([
-    loadDistrict(`${base}data/district.json`),
-    fetch(`${base}data/sunlight-dahan.json`).then((r) => r.json() as Promise<SunlightMeta>),
-    fetch(`${base}data/sunlight-dahan.bin`).then((r) => r.arrayBuffer()),
-    fetch(`${base}data/livability.json`)
+    loadDistrict(`${dataDir}district.json`),
+    fetch(`${dataDir}sunlight-dahan.json`).then((r) => r.json() as Promise<SunlightMeta>),
+    fetch(`${dataDir}sunlight-dahan.bin`).then((r) => r.arrayBuffer()),
+    fetch(`${dataDir}livability.json`)
       .then((r) =>
         r.ok
           ? (r.json() as Promise<{
@@ -54,6 +60,9 @@ async function load(): Promise<SceneData> {
       )
       .catch(() => null),
   ]);
+  // 太阳位置、日出日落按片区中心的经纬度算
+  SOLAR_SITE.lat = district.origin.lat;
+  SOLAR_SITE.lon = district.origin.lon;
   const grid = buildWindowGrid(district.buildings);
   if (grid.count !== meta.count || gridHash(grid) !== meta.gridHash) {
     throw new Error('预计算的日照结果与窗位网格对不上，请重新运行 npm run data:sunlight');
@@ -111,7 +120,7 @@ let region: Promise<RegionData> | null = null;
 /** 区域数据（约 1.3 MB）在场景出来之后再加载，首次调用时开始 */
 export function getRegion(): Promise<RegionData> {
   if (!region) {
-    region = Promise.all([sceneData, loadRegion(`${base}data/region.json`)]).then(
+    region = Promise.all([sceneData, loadRegion(`${dataDir}region.json`)]).then(
       ([{ district }, r]) => {
         const graph = new WalkGraph(r.walk);
         graph.setBarriers(new Barriers(barrierSegments(district)));

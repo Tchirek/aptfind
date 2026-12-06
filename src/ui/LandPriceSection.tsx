@@ -13,6 +13,7 @@
  * 出处逐条记在 pipeline/compound_info.csv，面板上只说来自网络公开信息），比片区的基准地价区间更贴近这一栋楼。
  */
 
+import { SITE } from '../app/site';
 import type { Compound, District } from '../engine/district';
 
 const GRADES = [
@@ -56,6 +57,8 @@ export function LandPriceSection({ price }: { price: Compound['price'] }) {
       </section>
     );
   }
+  // 成都的基准地价与 TOD 成交价不适用于别的城市；没有房价就不显示这一栏
+  if (SITE.key !== 'shizishan') return null;
   const max = GRADES[0].price;
   return (
     <section>

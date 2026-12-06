@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { SITE } from './site';
 
 export interface Photo {
   name: string;
@@ -13,7 +14,7 @@ export interface Photo {
 let photos: Promise<Record<string, string>> | null = null;
 
 function load(): Promise<Record<string, string>> {
-  photos ??= fetch(`${import.meta.env.BASE_URL}data/photos.json`)
+  photos ??= fetch(`${import.meta.env.BASE_URL}${SITE.dataDir}photos.json`)
     .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
     .catch(() => ({}));
   return photos;
