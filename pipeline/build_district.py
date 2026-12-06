@@ -37,7 +37,7 @@ import numpy as np
 import pyogrio
 import shapely
 from pyproj import Transformer
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, shape
 from shapely.ops import linemerge, polygonize
 from shapely.strtree import STRtree
 
@@ -623,6 +623,64 @@ def supplement_overture(
     return kept + added, wgs, stats
 
 
+def replace_campus_buildings(
+    buildings: list[dict],
+    path: Path,
+    core_local,
+) -> tuple[list[dict], list, Counter]:
+    """用 ArcGIS Pro 的校园建筑标定替换被覆盖的 CBMF/Overture 轮廓。
+
+    标定是人工在 Pro 里做的 3D 模型（Ver2BDS），带名称与高度；只替换与标定多边形重叠
+    过半的旧轮廓，标定没覆盖到的教师公寓等旧楼仍保留。
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    feats = []
+    for f in data.get("features", []):
+        g = shape(f["geometry"])
+        if g.is_empty:
+            continue
+        p = to_local(g)
+        if p.area < 10:
+            continue
+        p = shapely.geometry.polygon.orient(p.simplify(SIMPLIFY, preserve_topology=True), 1.0)
+        h = float(f.get("properties", {}).get("height") or 0)
+        if h <= 0:
+            continue
+        feats.append(
+            {
+                "id": f"school-{len(feats)}",
+                "poly": p,
+                "height": h,
+                "floors": max(1, round(h / FLOOR_HEIGHT)),
+                "cls": "E",
+                "src": "annotation",
+                "core": bool(core_local.contains(p.centroid)),
+                "label": f.get("properties", {}).get("name"),
+                "wgs": g,
+            }
+        )
+    tree = STRtree([f["poly"] for f in feats])
+    removed = 0
+    kept = []
+    for b in buildings:
+        if b["src"] in ("cbmf", "overture"):
+            covered = False
+            for j in tree.query(b["poly"], predicate="intersects"):
+                q = feats[int(j)]["poly"]
+                inter = b["poly"].intersection(q).area
+                if inter / b["poly"].area > 0.5 or q.contains(b["poly"].centroid):
+                    covered = True
+                    break
+            if covered:
+                removed += 1
+                continue
+        kept.append(b)
+    stats = Counter({"标定": len(feats), "删去旧轮廓": removed})
+    return kept + [{k: v for k, v in f.items() if k != "wgs"} for f in feats], [
+        f["wgs"] for f in feats
+    ], stats
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
@@ -739,6 +797,14 @@ def main() -> None:
         )
         print(f"补充建筑（Overture）：{dict(odiag)}", file=sys.stderr)
 
+    # ---------------- 校园建筑标定
+    campus_wgs: list = []
+    if SITE.school_buildings and SITE.school_buildings.exists():
+        buildings, campus_wgs, cdiag = replace_campus_buildings(
+            buildings, SITE.school_buildings, core_local
+        )
+        print(f"校园建筑标定：{dict(cdiag)}", file=sys.stderr)
+
     # ---------------- 地形
     terrain_cache = RAW / "terrain.npz"
     if terrain_cache.exists():
@@ -747,6 +813,7 @@ def main() -> None:
     else:
         polys_wgs = [p for r in rows for p in explode_polygons(r["geometry"])]
         polys_wgs += overture_wgs
+        polys_wgs += campus_wgs
         grid, diag = terrain.build_terrain((outer.west, outer.south, outer.east, outer.north), polys_wgs, xy_local)
         np.savez(terrain_cache, x0=grid.x0, y0=grid.y0, step=grid.step, z=grid.z, base=grid.base)
         print(f"地形：{json.dumps(diag, ensure_ascii=False)}", file=sys.stderr)
@@ -916,6 +983,7 @@ def main() -> None:
         b["compound"] = remap[member[i]] if i in member else None
         label = (
             overrides.get(b["id"], {}).get("name")
+            or (b.get("label") if b["src"] == "annotation" else None)
             or (labels[i][1] if i in labels else None)
             or b.get("label")
         )

@@ -49,6 +49,8 @@ class Site:
     campus_keywords: tuple[str, ...]
     # 建筑轮廓的补充来源；None 表示只用 CBMF（狮子山保持原样）
     supplement: str | None = None
+    # 校园建筑的人工标定（ArcGIS Pro 导出的 GeoJSON，name/height）；有则替换校园内的 CBMF/补充楼
+    school_buildings: Path | None = None
     credits: tuple[str, ...] = ()
 
     @property
@@ -117,10 +119,11 @@ SUINING_SITE = Site(
     amap_wider=dict(south=30.458, west=105.515, north=30.612, east=105.695),
     campus_keywords=("师范大学",),
     supplement="overture",
+    school_buildings=SUINING / "school_buildings.geojson",
     credits=(
         "建筑：CBMF 影像较早；用 Overture Maps（2026-11-18 发布版，East Asian Buildings，CC BY 4.0）"
-        "补了 CBMF 没有的楼，但川师大遂宁校区的大部分新建筑在 CBMF、OSM 与 Overture 的开放数据里都没有，"
-        "校区只能显示开放数据里的少量轮廓；重叠处保留 CBMF 楼高，缺少高度的补充楼按同位置 CBMF 或邻近楼高推算",
+        "补了 CBMF 没有的楼；川师大遂宁校区改用本机 ArcGIS Pro 的学校建筑标定（Ver2BDS，63 个建筑/构件，"
+        "带名称与高度）替换校园内的 CBMF/Overture 轮廓，校区以外的楼仍按 CBMF 与 Overture 的数据",
         "房价、租金：房天下、安居客等平台公开的小区页与挂牌信息，2026 年 11 月读取；"
         "房价为小区挂牌参考价，租金为整租折算",
         "车流人流：沿用既有的时间规律（成都交管与地铁的分时规律、国务院节假日安排、学校校历）推算，"

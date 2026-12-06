@@ -20,8 +20,8 @@ export const CLASS_LABEL: Record<BuildingClass, string> = {
   U: '其他',
 };
 
-/** 楼高来源：遥感反演、OSM 标注的层数、按小区户数与楼栋数推算、Overture 轮廓补的楼、实地数层、用户在页面上改过 */
-export type HeightSource = 'cbmf' | 'osm' | 'plan' | 'overture' | 'survey' | 'user';
+/** 楼高来源：遥感反演、OSM 标注的层数、按小区户数与楼栋数推算、Overture 轮廓补的楼、ArcGIS Pro 校园标定、实地数层、用户在页面上改过 */
+export type HeightSource = 'cbmf' | 'osm' | 'plan' | 'overture' | 'annotation' | 'survey' | 'user';
 
 export interface Building {
   index: number;
@@ -192,7 +192,7 @@ interface DistrictJson {
     f: number;
     z: number;
     c: BuildingClass;
-    s: 'cbmf' | 'osm' | 'plan' | 'overture' | 'survey';
+    s: 'cbmf' | 'osm' | 'plan' | 'overture' | 'annotation' | 'survey';
     k?: number;
     n?: string;
     core?: 1;

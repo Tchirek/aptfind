@@ -28,6 +28,9 @@ pipeline/.venv/Scripts/python pipeline/build_district.py --cbmf <解压出的 Si
 - OSM 数据第一次运行时从 Overpass 下载，缓存在 `pipeline/raw/osm.json`、`osm-metro.json`。
 - 地形从 Copernicus GLO-30 按需读取（只取片区窗口），去掉建筑与树冠后缓存在 `pipeline/raw/terrain.npz`，见 `terrain.py`。
 - 面积小于 40 m² 或最小外接矩形短边小于 3.5 m 的建筑剔除；暗渠（`tunnel=culvert`、`layer<0`）不画成水面。
+- 遂宁校区的 `school_buildings="pipeline/suining/school_buildings.geojson"`：来自本机 ArcGIS Pro 工程
+  `D:\VER2\data\地基+拓扑.gdb` 的 `Ver2BDS` 图层（79 个多边形，剔除通道/天井/运动场后 63 个建筑/构件，带名称与高度）。
+  校园内与标定重叠过半的 CBMF/Overture 轮廓会被替换，标定没覆盖到的旧楼保留。
 - 遂宁片区的 `supplement="overture"`：从 Overture Maps 2026-11-18 发布版补 CBMF 没有的建筑轮廓
   （`pipeline/overture.py`，结果缓存在 `pipeline/raw/suining/overture-buildings.json`）。重叠处保留 CBMF 楼高，
   只在 Overture 出现的楼按 Overture 层数、同位置 CBMF 或 250 m 内 CBMF 楼高中位数补高度，页面上标 `~`。
