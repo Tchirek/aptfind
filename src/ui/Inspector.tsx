@@ -6,7 +6,6 @@ import { buildingTitle } from '../app/search';
 import { useApp } from '../app/store';
 import { daylightSpec, dayTimes, formatDate } from '../app/time';
 import { type Building, CLASS_LABEL, type District } from '../engine/district';
-import { floorsOf } from '../engine/geometry';
 import { AWAY, LIT, type Span, SunPath, TERRAIN } from '../engine/sunlight';
 import { AccessSection } from './AccessSection';
 import { estatePrice, LandPriceSection } from './LandPriceSection';
@@ -27,7 +26,7 @@ function Floors({ b }: { b: Building }) {
   return (
     <>
       {floorsEstimated(b) && <span className="approx">~</span>}
-      {floorsOf(b.height)} 层
+      {b.floors} 层
     </>
   );
 }
