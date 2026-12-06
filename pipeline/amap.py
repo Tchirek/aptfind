@@ -180,7 +180,9 @@ def text(v) -> str:
     return v if isinstance(v, str) else ""
 
 
-CAMPUS_PREFIX = re.compile(r"^(四川师范大学|四川师大|川师)(\s*[（(]?狮子山校区[）)]?)?[-—·\s]*")
+CAMPUS_PREFIX = re.compile(
+    r"^(四川师范大学|四川师大|川师)(\s*[（(]?(?:狮子山|遂宁|成龙)校区[）)]?)?[-—·\s]*"
+)
 
 
 def balance_brackets(name: str) -> str:

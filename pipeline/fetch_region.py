@@ -15,43 +15,45 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_district import RAW, overpass  # noqa: E402
-
-# 成都中心城区及外围，地铁线路只取经过这个框的
-METRO_BBOX = "30.30,103.70,30.95,104.50"
+import build_district as bd  # noqa: E402
+from sites import SITES, get_site  # noqa: E402
 
 
 def fetch_metro() -> None:
-    overpass(
+    bbox = bd.SITE.metro_bbox
+    if bbox is None:
+        print(f"{bd.SITE.label}没有地铁，跳过", file=sys.stderr)
+        return
+    bd.overpass(
         f"""
 [out:json][timeout:300];
-relation["route"="subway"]({METRO_BBOX});
+relation["route"="subway"]({bbox});
 out geom;
 """,
-        RAW / "region-metro-routes.json",
+        bd.bd.RAW / "region-metro-routes.json",
     )
-    overpass(
+    bd.overpass(
         f"""
 [out:json][timeout:180];
 (
-  node["railway"="subway_entrance"]({METRO_BBOX});
-  node["railway"="station"]["station"="subway"]({METRO_BBOX});
-  node["public_transport"="station"]["subway"="yes"]({METRO_BBOX});
+  node["railway"="subway_entrance"]({bbox});
+  node["railway"="station"]["station"="subway"]({bbox});
+  node["public_transport"="station"]["subway"="yes"]({bbox});
 );
 out body;
 """,
-        RAW / "region-metro-nodes.json",
+        bd.bd.RAW / "region-metro-nodes.json",
     )
 
 
 def fetch_walk() -> None:
     """按 raw/region-candidates.json 里的圆（车站周边）与片区外框取步行网"""
-    spec = json.loads((RAW / "region-candidates.json").read_text(encoding="utf-8"))
+    spec = json.loads((bd.RAW / "region-candidates.json").read_text(encoding="utf-8"))
     parts = [f'way["highway"]({spec["bbox"]});']
     for c in spec["circles"]:
         parts.append(f'way["highway"](around:{c["r"]:.0f},{c["lat"]:.6f},{c["lon"]:.6f});')
     body = "\n  ".join(parts)
-    overpass(
+    bd.overpass(
         f"""
 [out:json][timeout:600][maxsize:1073741824];
 (
@@ -59,14 +61,14 @@ def fetch_walk() -> None:
 );
 out geom tags;
 """,
-        RAW / "region-walk.json",
+        bd.RAW / "region-walk.json",
     )
 
 
 def fetch_basemap() -> None:
-    spec = json.loads((RAW / "region-candidates.json").read_text(encoding="utf-8"))
+    spec = json.loads((bd.RAW / "region-candidates.json").read_text(encoding="utf-8"))
     q = spec["basemapBbox"]
-    overpass(
+    bd.overpass(
         f"""
 [out:json][timeout:600][maxsize:1073741824];
 (
@@ -77,13 +79,20 @@ def fetch_basemap() -> None:
 );
 out geom tags;
 """,
-        RAW / "region-basemap.json",
+        bd.RAW / "region-basemap.json",
     )
 
 
 if __name__ == "__main__":
+    import argparse
+
     sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--site", default="shizishan", choices=sorted(SITES), help="片区（默认狮子山）")
+    ap.add_argument("steps", nargs="*", choices=("metro", "walk", "basemap"))
+    args = ap.parse_args()
+    bd.configure(get_site(args.site))
     steps = {"metro": fetch_metro, "walk": fetch_walk, "basemap": fetch_basemap}
-    for name in sys.argv[1:] or ["metro"]:
+    for name in args.steps or ["metro"]:
         steps[name]()
         print(f"{name} 完成", file=sys.stderr)

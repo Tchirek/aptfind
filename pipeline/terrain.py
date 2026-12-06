@@ -12,6 +12,7 @@ Copernicus DEM 是雷达测得的地表高程，城区里包含楼房和树。�
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,10 +23,17 @@ from rasterio.windows import from_bounds
 from scipy import ndimage
 from scipy.interpolate import griddata
 
-DEM_URL = (
-    "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/"
-    "Copernicus_DSM_COG_10_N30_00_E104_00_DEM/Copernicus_DSM_COG_10_N30_00_E104_00_DEM.tif"
+DEM_TILE = (
+    "https://copernicus-dem-30m.s3.amazonaws.com/"
+    "Copernicus_DSM_COG_10_N{lat:02d}_00_E{lon:03d}_00_DEM/"
+    "Copernicus_DSM_COG_10_N{lat:02d}_00_E{lon:03d}_00_DEM.tif"
 )
+
+
+def dem_url(west: float, south: float) -> str:
+    """按西南角取 1°×1° 的 GLO-30 瓦片（中国境内都在东经、北纬）。"""
+    return DEM_TILE.format(lat=math.floor(south), lon=math.floor(west))
+
 ATTRIBUTION = "地形：Copernicus DEM GLO-30（© DLR e.V. / © Airbus DS，经去建筑处理）"
 
 SUPERSAMPLE = 5
@@ -62,7 +70,7 @@ class TerrainGrid:
 
 def read_dsm(west: float, south: float, east: float, north: float) -> tuple[np.ndarray, Affine]:
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
-        with rasterio.open(DEM_URL) as src:
+        with rasterio.open(f"/vsicurl/{dem_url(west, south)}") as src:
             win = from_bounds(west, south, east, north, src.transform).round_offsets().round_lengths()
             dsm = src.read(1, window=win).astype(np.float64)
             transform = src.window_transform(win)

@@ -2,7 +2,7 @@
  * 高德数据采集页（仅本地开发服务器可用，不进生产构建）。
  *
  * 这个 Key 是"Web端（JS API）"类型，REST 接口不认，只能在浏览器里调 JS API。
- * 采集结果 POST 给开发服务器的 /__collect，落盘到 pipeline/raw/amap/，由 Python 管线读取。
+ * 采集结果 POST 给开发服务器的 /__collect，落盘到 pipeline/raw/amap/（?site=suining 时为 pipeline/raw/suining/amap/），由 Python 管线读取。
  *
  * 在浏览器控制台里调用：
  *   await jgCollect.regeo()   逆地理编码：每栋楼所在的 AOI（小区/校园）与附近 POI
@@ -48,7 +48,7 @@ function loadAMap(): Promise<void> {
 }
 
 async function save(name: string, data: unknown): Promise<void> {
-  const res = await fetch(`/__collect?name=${encodeURIComponent(name)}`, {
+  const res = await fetch(`/__collect?name=${encodeURIComponent(name)}&site=${SITE}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -58,6 +58,32 @@ async function save(name: string, data: unknown): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 片区：采集范围与落盘目录；默认狮子山，?site=suining 采集遂宁 */
+interface Box {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+const SITES: Record<string, { bounds: Box; campus: Box; wide: Box; wider: Box }> = {
+  shizishan: {
+    bounds: { south: 30.6035, west: 104.1055, north: 30.6285, east: 104.1345 },
+    campus: { south: 30.6105, west: 104.1125, north: 30.6215, east: 104.1265 },
+    wide: { south: 30.578, west: 104.075, north: 30.655, east: 104.165 },
+    wider: { south: 30.545, west: 104.035, north: 30.69, east: 104.205 },
+  },
+  suining: {
+    bounds: { south: 30.508, west: 105.569, north: 30.562, east: 105.641 },
+    campus: { south: 30.5455, west: 105.6165, north: 30.5575, east: 105.629 },
+    wide: { south: 30.489, west: 105.545, north: 30.581, east: 105.664 },
+    wider: { south: 30.458, west: 105.515, north: 30.612, east: 105.695 },
+  },
+};
+const SITE =
+  new URLSearchParams(location.search).get('site') === 'suining' ? 'suining' : 'shizishan';
+const CFG = SITES[SITE] as { bounds: Box; campus: Box; wide: Box; wider: Box };
+const RAW = SITE === 'shizishan' ? '/pipeline/raw' : `/pipeline/raw/${SITE}`;
+
 interface InputPoint {
   id: string;
   lon: number;
@@ -66,9 +92,7 @@ interface InputPoint {
 
 /** 逆地理编码：每批 20 个点，返回所在 AOI、所在住宅区、附近 POI */
 async function regeo(radius = 60): Promise<number> {
-  const input = (await (
-    await fetch('/pipeline/raw/amap/input-points.json')
-  ).json()) as InputPoint[];
+  const input = (await (await fetch(`${RAW}/amap/input-points.json`)).json()) as InputPoint[];
   const geocoder = new window.AMap.Geocoder({ radius, extensions: 'all', batch: true });
   const out: unknown[] = [];
   for (let i = 0; i < input.length; i += 20) {
@@ -124,7 +148,7 @@ function getAddress(geocoder: any, lnglats: [number, number][]): Promise<any> {
 
 /** 道路样点：每批 20 个，记下附近道路的名称、距离与方位，供管线给无名道路投票 */
 async function roads(radius = 60): Promise<number> {
-  const input = (await (await fetch('/pipeline/raw/amap/road-points.json')).json()) as InputPoint[];
+  const input = (await (await fetch(`${RAW}/amap/road-points.json`)).json()) as InputPoint[];
   const geocoder = new window.AMap.Geocoder({ radius, extensions: 'all', batch: true });
   const out: unknown[] = [];
   for (let i = 0; i < input.length; i += 20) {
@@ -163,7 +187,7 @@ async function roads(radius = 60): Promise<number> {
 }
 
 /** 片区外框（WGS-84），切成 n×n 块逐块搜索，避开单次搜索的结果上限 */
-const BOUNDS = { south: 30.6035, west: 104.1055, north: 30.6285, east: 104.1345 };
+const BOUNDS = CFG.bounds;
 
 export const CATEGORIES: { key: string; type?: string; keyword?: string }[] = [
   { key: 'metro', type: '150500' },
@@ -254,8 +278,8 @@ export const BRANDS = ['麦当劳', '肯德基', '星巴克'] as const;
 export const STORES = ['山姆', '沃尔玛', '盒马'] as const;
 
 async function brands(): Promise<number> {
-  const WIDE = { south: 30.578, west: 104.075, north: 30.655, east: 104.165 };
-  const WIDER = { south: 30.545, west: 104.035, north: 30.69, east: 104.205 };
+  const WIDE = CFG.wide;
+  const WIDER = CFG.wider;
   const found = new Map<string, unknown>();
   const jobs = [
     ...BRANDS.map((b) => [b, WIDE] as const),
@@ -292,7 +316,7 @@ async function brands(): Promise<number> {
 
 /** 川师狮子山校区范围内按关键词补采校内建筑名（宿舍、教学楼、食堂等） */
 async function campusNames(): Promise<number> {
-  const CAMPUS = { south: 30.6105, west: 104.1125, north: 30.6215, east: 104.1265 };
+  const CAMPUS = CFG.campus;
   const keywords = [
     '宿舍',
     '舍',
@@ -348,9 +372,7 @@ const normName = (s: string) => s.replace(/[（(].*?[）)]/g, '').replace(/[·�
  * 记下它详情里的第一张照片。
  */
 async function photos(): Promise<number> {
-  const input = (await (
-    await fetch('/pipeline/raw/amap/compound-points.json')
-  ).json()) as CompoundPoint[];
+  const input = (await (await fetch(`${RAW}/amap/compound-points.json`)).json()) as CompoundPoint[];
   const out: Record<string, { url: string; poi: string; id: string }> = {};
   for (const c of input) {
     const [lng, lat] = wgs84ToGcj02(c.lon, c.lat);
@@ -400,9 +422,7 @@ const placeHit = (p: any): PlaceHit => ({
  * 每个住宅小区按名字在附近搜，留下名字对得上、类型是住宅的几条，由管线挑最近的那条。
  */
 async function addresses(): Promise<number> {
-  const input = (await (
-    await fetch('/pipeline/raw/amap/compound-points.json')
-  ).json()) as CompoundPoint[];
+  const input = (await (await fetch(`${RAW}/amap/compound-points.json`)).json()) as CompoundPoint[];
   const out: Record<string, PlaceHit[]> = {};
   const homes = input.filter((c) => c.kind === 'residential');
   for (const c of homes) {
@@ -434,7 +454,7 @@ async function addresses(): Promise<number> {
 
 /** 划片表里的公办小学：按校名搜，片区外扩约 3 km，留下类型是学校的条目 */
 async function schools(names: string[]): Promise<number> {
-  const WIDE = { south: 30.578, west: 104.075, north: 30.655, east: 104.165 };
+  const WIDE = CFG.wide;
   const bounds = new window.AMap.Bounds(
     wgs84ToGcj02(WIDE.west, WIDE.south),
     wgs84ToGcj02(WIDE.east, WIDE.north),

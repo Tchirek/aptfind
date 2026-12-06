@@ -3,6 +3,9 @@
 把原始数据处理成前端直接加载的 `public/data/district.json`（片区：建筑、地形、地名、道路、设施）
 与 `public/data/region.json`（区域：地铁网、步行网、远景底图）。原始数据不进仓库。
 
+默认片区是成都狮子山；加 `--site suining` 处理遂宁·河东片区，原始数据、公开信息表与输出分别在
+`pipeline/raw/suining/`、`pipeline/suining/`、`public/data/suining/`。片区参数在 `pipeline/sites.py`。
+
 ## 准备
 
 ```bash
@@ -19,6 +22,7 @@ pipeline/.venv/Scripts/python -m pip install -r pipeline/requirements.txt
 
 ```bash
 pipeline/.venv/Scripts/python pipeline/build_district.py --cbmf <解压出的 Sichuan.gdb>
+pipeline/.venv/Scripts/python pipeline/build_district.py --cbmf <解压出的 Sichuan.gdb> --site suining
 ```
 
 - OSM 数据第一次运行时从 Overpass 下载，缓存在 `pipeline/raw/osm.json`、`osm-metro.json`。
@@ -60,6 +64,17 @@ pipeline/.venv/Scripts/python pipeline/build_region.py                # 写出 p
 
 出行参数（进站候车 5 分、换乘 5 分、出站 2 分、步速 75 m/min、普线 520 m/min）写在 `build_region.py` 顶部，
 随 region.json 一起交给前端。`npx tsx scripts/bench-isochrone.ts <楼名>` 可以用真实数据跑一遍看耗时与结果。
+
+遂宁没有地铁，`sites.py` 里 `metro_bbox=None`，`fetch_region.py metro` 跳过；`build_region.py` 写出的
+region.json 车站与线路为空，前端 30 分钟一档只算步行。区域与预计算也加 `--site suining`：
+
+```bash
+pipeline/.venv/Scripts/python pipeline/build_region.py --site suining --candidates
+pipeline/.venv/Scripts/python pipeline/fetch_region.py --site suining walk basemap
+pipeline/.venv/Scripts/python pipeline/build_region.py --site suining
+npx tsx scripts/precompute-sunlight.ts suining
+npx tsx scripts/precompute-livability.ts suining
+```
 
 ## 高层楼高校正
 

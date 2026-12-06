@@ -3,7 +3,7 @@
  * 用的是页面上同一个 livabilityOf，点开一栋楼看到的分数与屋顶颜色对得上。
  * 改过 district.json、region.json 或日照之后要重跑。
  *
- * 用法：npx tsx scripts/precompute-livability.ts
+ * 用法：npx tsx scripts/precompute-livability.ts [片区]。片区为空时是狮子山，遂宁用 suining。
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -19,7 +19,8 @@ import { decodeRegion, stationLines } from '../src/engine/region';
 import { SunlightEngine } from '../src/engine/sunlight';
 import { snapPois, WalkGraph } from '../src/engine/walk';
 
-const DATA = new URL('../public/data/', import.meta.url);
+const SITE = process.argv[2] ?? '';
+const DATA = new URL(`../public/data/${SITE ? `${SITE}/` : ''}`, import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, DATA));
 
 const district = decodeDistrict(JSON.parse(read('district.json').toString('utf8')));

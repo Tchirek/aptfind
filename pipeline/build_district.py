@@ -44,34 +44,32 @@ from shapely.strtree import STRtree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import amap  # noqa: E402
 import terrain  # noqa: E402
+from sites import SITES, Site, get_site  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "pipeline" / "raw"
-AMAP_RAW = RAW / "amap"
-OUT = ROOT / "public" / "data" / "district.json"
-SURVEY = ROOT / "pipeline" / "survey.csv"
-SURVEY_TODO = ROOT / "pipeline" / "survey_todo.csv"
-COMPOUND_INFO = ROOT / "pipeline" / "compound_info.csv"
-COMPOUND_HEIGHTS = ROOT / "pipeline" / "compound_heights.csv"
-# 对口小学：锦江区教育局 2025 年《小学户籍适龄儿童入学划片范围》（成都本地宝 2025-06-17 转载，
-# m.cd.bendibao.com/edu/198845.shtm）。划片按门牌，小区门牌取高德地点登记的地址（tools/amap.html 的
-# addresses()），与房天下小区页对照；查不到门牌或门牌不在划片表里的小区不填，页面上按最近的公办小学算。
-# 2026 年公告原文未能取得；这几条街的归属 2022–2025 年未变。
-PRIMARY_SCHOOLS = ROOT / "pipeline" / "primary_schools.csv"
-SCHOOL_CATCHMENT = ROOT / "pipeline" / "school_catchment.csv"
+# 下列路径与范围由 configure() 按片区替换；默认是狮子山，保持原来的行为
+SITE: Site = get_site("shizishan")
+RAW = SITE.raw
+AMAP_RAW = SITE.amap
+OUT = SITE.district_json
+SURVEY = SITE.survey
+SURVEY_TODO = SITE.survey_todo
+COMPOUND_INFO = SITE.compound_info
+COMPOUND_HEIGHTS = SITE.compound_heights
+# 对口小学：划片按门牌，小区门牌取高德地点登记的地址（tools/amap.html 的 addresses()），
+# 与小区页对照；查不到门牌或门牌不在划片表里的小区不填，页面上按最近的公办小学算。
+PRIMARY_SCHOOLS = SITE.primary_schools
+SCHOOL_CATCHMENT = SITE.school_catchment
 # 每户住宅建筑面积（含公摊），由户数反推塔楼层数用
 GFA_PER_HOUSEHOLD = 100.0
-# 没有公开最高层数时的上限：成都住宅塔楼绝大多数在 100 m（约 34 层）以下
+# 没有公开最高层数时的上限：住宅塔楼绝大多数在 100 m（约 34 层）以下
 DEFAULT_MAX_FLOORS = 34
-NAME_OVERRIDES = ROOT / "pipeline" / "names.csv"
-NAMES_TODO = ROOT / "pipeline" / "names_todo.csv"
+NAME_OVERRIDES = SITE.names
+NAMES_TODO = SITE.names_todo
 
-# 川师狮子山校区中心
-ORIGIN_LAT, ORIGIN_LON = 30.6160, 104.1200
-# 计算逐窗日照的核心区（约 2.0 km × 2.1 km）
-CORE = dict(south=30.6070, west=104.1090, north=30.6250, east=104.1310)
-# 核心区外再扩约 350 m，只作为遮挡物参与计算
-BUFFER_DEG = 0.0035
+ORIGIN_LAT, ORIGIN_LON = SITE.origin
+CORE = SITE.core
+BUFFER_DEG = SITE.buffer_deg
 
 FLOOR_HEIGHT = 3.0
 MIN_AREA = 40.0  # m²，更小的多为岗亭、棚架、配电房
@@ -98,6 +96,31 @@ OVERPASS_ENDPOINTS = [
 LOCAL_PROJ = f"+proj=tmerc +lat_0={ORIGIN_LAT} +lon_0={ORIGIN_LON} +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m"
 TO_LOCAL = Transformer.from_crs("EPSG:4326", LOCAL_PROJ, always_xy=True)
 TO_WGS = Transformer.from_crs(LOCAL_PROJ, "EPSG:4326", always_xy=True)
+
+
+def configure(site: Site) -> None:
+    """换成另一个片区：路径、投影与范围都按片区重设，供 build/fetch 脚本共用。"""
+    global SITE, RAW, AMAP_RAW, OUT, SURVEY, SURVEY_TODO, COMPOUND_INFO, COMPOUND_HEIGHTS
+    global PRIMARY_SCHOOLS, SCHOOL_CATCHMENT, NAME_OVERRIDES, NAMES_TODO
+    global ORIGIN_LAT, ORIGIN_LON, CORE, BUFFER_DEG, LOCAL_PROJ, TO_LOCAL, TO_WGS
+    SITE = site
+    RAW = site.raw
+    AMAP_RAW = site.amap
+    OUT = site.district_json
+    SURVEY = site.survey
+    SURVEY_TODO = site.survey_todo
+    COMPOUND_INFO = site.compound_info
+    COMPOUND_HEIGHTS = site.compound_heights
+    PRIMARY_SCHOOLS = site.primary_schools
+    SCHOOL_CATCHMENT = site.school_catchment
+    NAME_OVERRIDES = site.names
+    NAMES_TODO = site.names_todo
+    ORIGIN_LAT, ORIGIN_LON = site.origin
+    CORE = site.core
+    BUFFER_DEG = site.buffer_deg
+    LOCAL_PROJ = f"+proj=tmerc +lat_0={ORIGIN_LAT} +lon_0={ORIGIN_LON} +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m"
+    TO_LOCAL = Transformer.from_crs("EPSG:4326", LOCAL_PROJ, always_xy=True)
+    TO_WGS = Transformer.from_crs(LOCAL_PROJ, "EPSG:4326", always_xy=True)
 
 
 @dataclass
@@ -159,7 +182,7 @@ def overpass(query: str, cache: Path) -> dict:
                 RAW.mkdir(parents=True, exist_ok=True)
                 cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 return data
-            except (urllib.error.URLError, TimeoutError) as e:
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
                 print(f"Overpass {endpoint} 失败（第 {attempt + 1} 轮）：{e}", file=sys.stderr)
         time.sleep(20 * (attempt + 1))
     raise SystemExit("Overpass 全部失败，稍后再试")
@@ -316,6 +339,10 @@ def price_of(row: dict) -> dict:
 
 def load_schools(compound_names: set[str]) -> tuple[list[dict], dict[str, int]]:
     """划片表里的公办小学（位置取高德按校名搜到的地点）与各小区的对口小学下标"""
+    with PRIMARY_SCHOOLS.open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        return [], {}
     found = json.loads((AMAP_RAW / "poi-catchment-schools.json").read_text(encoding="utf-8"))
     hits = {h["poi"]: h for hs in found.values() for h in hs}
     with PRIMARY_SCHOOLS.open(encoding="utf-8") as f:
@@ -453,7 +480,9 @@ def name_roads(
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
+    ap.add_argument("--site", default="shizishan", choices=sorted(SITES), help="片区（默认狮子山）")
     args = ap.parse_args()
+    configure(get_site(args.site))
     sys.stderr.reconfigure(encoding="utf-8")
 
     core = Bounds(**CORE)
@@ -462,7 +491,7 @@ def main() -> None:
     outer_local = to_local(shapely.box(outer.west, outer.south, outer.east, outer.north))
 
     elements = fetch_osm(outer)["elements"]
-    metro_nodes = fetch_osm_metro(outer)["elements"]
+    metro_nodes = fetch_osm_metro(outer)["elements"] if SITE.metro_bbox else []
     rails = rail_lines(fetch_osm_rail(outer)["elements"], outer_local.buffer(300))
 
     # ---------------- 水系
@@ -679,7 +708,16 @@ def main() -> None:
         if not parts:
             continue
         center = shapely.union_all(parts).representative_point()
-        parent = min(((g.area, k) for k, g in comp_geoms[:n_osm] if g.contains(center)), default=(0, None))[1]
+        # 上级地块只认校园，或名字确实包含这个子片区的（如"华润幸福里" → "华润幸福里2期"）；
+        # 相邻小区边界在 OSM 里偶尔重叠，不能把"奥城花园南区"挂到"中铁龙城"名下
+        def parent_ok(k: int) -> bool:
+            c = osm_compounds[k]
+            return c["kind"] == "school" or norm_name(c["name"]).startswith(norm_name(name))
+
+        parent = min(
+            ((g.area, k) for k, g in comp_geoms[:n_osm] if g.contains(center) and parent_ok(k)),
+            default=(0, None),
+        )[1]
         if parent is not None:
             name = amap.clean_campus_name(name)
         osm_compounds.append(
@@ -805,12 +843,15 @@ def main() -> None:
                 b["src"] = "plan"
                 raised["容积率推算"] += 1
         # 楼栋数是平台给的全部楼栋，已由塔楼占满；地块里剩下足迹不到 250 m² 的"住宅"是门厅、会所、
-        # 设备房、车库出入口之类，不算住房（不评分、屋顶不着色），仍按原样参与遮挡
+        # 设备房、车库出入口之类，不算住房（不评分、屋顶不着色），仍按原样参与遮挡。
+        # 高层与 6 层步梯混住的小区例外：小足迹就是步梯住宅，mixed=1 时不剔除。
+        mixed = row.get("mixed") == "1"
         tower_ids = {id(b) for b in towers}
-        for b in buildings:
-            if b["compound"] in ks and b["cls"] == "R" and id(b) not in tower_ids and b["poly"].area < 250:
-                b["cls"] = "U"
-                annex[names[0]] += 1
+        if not mixed:
+            for b in buildings:
+                if b["compound"] in ks and b["cls"] == "R" and id(b) not in tower_ids and b["poly"].area < 250:
+                    b["cls"] = "U"
+                    annex[names[0]] += 1
         print(f"  楼高校正 {names[0]}：{basis}，{len(towers)} 栋塔楼足迹 {foot:.0f} m² → {floors} 层", file=sys.stderr)
         if row.get("built_year"):
             for n in names:
@@ -921,6 +962,7 @@ def main() -> None:
     ]
     if regeo or pois:
         attribution.append(amap.ATTRIBUTION)
+    attribution += SITE.credits
 
     out = {
         "version": 3,
@@ -1022,7 +1064,7 @@ def main() -> None:
             w.writerow([b["id"], cname, f"{lat:.6f}", f"{lon:.6f}", f'{b["height"]:.1f}', b["floors"], ""])
 
     # 校园里还没有名字的楼：按面积从大到小列出，方便在 names.csv 里手工补名
-    campus = {k for k, c in enumerate(compounds) if "师范大学" in c["name"] and "狮子山" in c["name"]}
+    campus = {k for k, c in enumerate(compounds) if all(w in c["name"] for w in SITE.campus_keywords)}
     campus |= {k for k, c in enumerate(compounds) if c.get("parent") in campus}
     unnamed = sorted(
         (b for b in buildings if b["compound"] in campus and not b["label"]), key=lambda b: -b["poly"].area
@@ -1035,7 +1077,7 @@ def main() -> None:
             w.writerow([b["id"], compounds[b["compound"]]["name"], f"{lat:.6f}", f"{lon:.6f}", b["floors"], round(b["poly"].area), ""])
 
     # 小区建成年代表：第一次运行时预填住宅小区的名字，之后不覆盖已填的内容
-    if not info:
+    if not COMPOUND_INFO.exists():
         res = sorted((c for c in compounds if c["kind"] == "residential"), key=lambda c: c["name"])
         with COMPOUND_INFO.open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f, lineterminator="\n")

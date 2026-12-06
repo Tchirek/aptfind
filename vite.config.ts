@@ -5,22 +5,26 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 /**
- * 仅开发服务器：接收 tools/amap.html 采集到的高德数据，写进 pipeline/raw/amap/。
- * 生产构建里不存在这个接口。
+ * 仅开发服务器：接收 tools/amap.html 采集到的高德数据，写进 pipeline/raw/amap/
+ * 或 pipeline/raw/<site>/amap/。生产构建里不存在这个接口。
  */
 function collectPlugin(): Plugin {
-  const dir = resolve(import.meta.dirname, 'pipeline/raw/amap');
+  const root = resolve(import.meta.dirname, 'pipeline/raw');
   return {
     name: 'jianguang-collect',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use('/__collect', (req, res) => {
-        const name = new URL(req.url ?? '', 'http://x').searchParams.get('name') ?? '';
-        if (req.method !== 'POST' || !/^[\w-]+$/.test(name)) {
+        const url = new URL(req.url ?? '', 'http://x');
+        const name = url.searchParams.get('name') ?? '';
+        const site = url.searchParams.get('site') ?? '';
+        if (req.method !== 'POST' || !/^[\w-]+$/.test(name) || !/^[a-z0-9-]*$/.test(site)) {
           res.statusCode = 400;
           res.end();
           return;
         }
+        const dir =
+          site && site !== 'shizishan' ? resolve(root, site, 'amap') : resolve(root, 'amap');
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('end', () => {

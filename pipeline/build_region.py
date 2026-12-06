@@ -30,10 +30,19 @@ import shapely
 from shapely.geometry import LineString, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_district as bd  # noqa: E402
 import network  # noqa: E402
-from build_district import CORE, RAW, ROOT, TO_WGS, dm, line_dm, xy_local  # noqa: E402
+from sites import SITES, Site, get_site  # noqa: E402
 
-OUT = ROOT / "public" / "data" / "region.json"
+SITE: Site = get_site("shizishan")
+OUT = SITE.region_json
+
+
+def configure(site: Site) -> None:
+    global SITE, OUT
+    bd.configure(site)
+    SITE = site
+    OUT = site.region_json
 
 # ---- 出行参数（分钟、米/分钟），前端 src/engine/metro.ts 用同一组值
 BUDGET = 30.0
@@ -70,8 +79,10 @@ class Metro:
     """站点按名称合并；每条线路（ref）的相邻站之间连边，权重为轨道里程"""
 
     def __init__(self) -> None:
-        routes = json.loads((RAW / "region-metro-routes.json").read_text(encoding="utf-8"))["elements"]
-        nodes = json.loads((RAW / "region-metro-nodes.json").read_text(encoding="utf-8"))["elements"]
+        routes_path = bd.RAW / "region-metro-routes.json"
+        nodes_path = bd.RAW / "region-metro-nodes.json"
+        routes = json.loads(routes_path.read_text(encoding="utf-8"))["elements"] if routes_path.exists() else []
+        nodes = json.loads(nodes_path.read_text(encoding="utf-8"))["elements"] if nodes_path.exists() else []
 
         self.station_names: list[str] = []
         self.station_xy: list[list[tuple[float, float]]] = []  # 各线路站台位置，最后取平均
@@ -100,7 +111,7 @@ class Metro:
                 if not name:
                     continue
                 k = self._station(name)
-                x, y = xy_local(m["lon"], m["lat"])
+                x, y = bd.xy_local(m["lon"], m["lat"])
                 self.station_xy[k].append((float(x), float(y)))
                 if not seq or seq[-1] != k:
                     seq.append(k)
@@ -131,7 +142,7 @@ class Metro:
         for n in nodes:
             if n.get("tags", {}).get("railway") != "subway_entrance":
                 continue
-            x, y = xy_local(n["lon"], n["lat"])
+            x, y = bd.xy_local(n["lon"], n["lat"])
             d = np.hypot(self.xy[:, 0] - x, self.xy[:, 1] - y)
             k = int(np.argmin(d))
             if d[k] <= ENTRANCE_RADIUS:
@@ -142,7 +153,7 @@ class Metro:
                 continue
             match = [s for s in station_nodes if norm_station(s["tags"].get("name", "")) == name]
             if match:
-                x, y = xy_local(match[0]["lon"], match[0]["lat"])
+                x, y = bd.xy_local(match[0]["lon"], match[0]["lat"])
                 self.entrances[k].append((float(x), float(y)))
             else:
                 self.entrances[k].append((float(self.xy[k][0]), float(self.xy[k][1])))
@@ -185,7 +196,7 @@ class Metro:
             g = w.get("geometry") or []
             if len(g) < 2:
                 continue
-            x, y = xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
+            x, y = bd.xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
             parts.append(np.column_stack([x, y]))
         if not parts:
             return None
@@ -270,8 +281,8 @@ class Metro:
 
 
 def core_bbox_local() -> tuple[float, float, float, float]:
-    x0, y0 = xy_local(CORE["west"], CORE["south"])
-    x1, y1 = xy_local(CORE["east"], CORE["north"])
+    x0, y0 = bd.xy_local(bd.CORE["west"], bd.CORE["south"])
+    x1, y1 = bd.xy_local(bd.CORE["east"], bd.CORE["north"])
     return float(x0), float(y0), float(x1), float(y1)
 
 
@@ -294,21 +305,21 @@ def candidates(metro: Metro) -> None:
             continue
         r = min(MAX_STATION_RADIUS, left * WALK_SPEED)
         for x, y in metro.entrances[k][:1] or [tuple(metro.xy[k])]:
-            lon, lat = TO_WGS.transform(x, y)
+            lon, lat = bd.TO_WGS.transform(x, y)
             circles.append({"name": metro.station_names[k], "lat": lat, "lon": lon, "r": r + 150, "t": round(t, 1)})
-    lon0, lat0 = TO_WGS.transform(minx - WALK_MARGIN, miny - WALK_MARGIN)
-    lon1, lat1 = TO_WGS.transform(maxx + WALK_MARGIN, maxy + WALK_MARGIN)
+    lon0, lat0 = bd.TO_WGS.transform(minx - WALK_MARGIN, miny - WALK_MARGIN)
+    lon1, lat1 = bd.TO_WGS.transform(maxx + WALK_MARGIN, maxy + WALK_MARGIN)
     # 远景底图：所有候选车站外扩 3 km
     xs = [metro.xy[metro.index[c["name"]]][0] for c in circles] + [minx, maxx]
     ys = [metro.xy[metro.index[c["name"]]][1] for c in circles] + [miny, maxy]
-    blon0, blat0 = TO_WGS.transform(min(xs) - 3000, min(ys) - 3000)
-    blon1, blat1 = TO_WGS.transform(max(xs) + 3000, max(ys) + 3000)
+    blon0, blat0 = bd.TO_WGS.transform(min(xs) - 3000, min(ys) - 3000)
+    blon1, blat1 = bd.TO_WGS.transform(max(xs) + 3000, max(ys) + 3000)
     spec = {
         "bbox": f"{lat0:.5f},{lon0:.5f},{lat1:.5f},{lon1:.5f}",
         "basemapBbox": f"{blat0:.5f},{blon0:.5f},{blat1:.5f},{blon1:.5f}",
         "circles": circles,
     }
-    (RAW / "region-candidates.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    (bd.RAW / "region-candidates.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
     print(
         f"片区步行可达车站 {len(boards)} 个：{'、'.join(metro.station_names[k] for k in boards)}\n"
         f"30 分钟内可能到达的车站 {len(circles)} 个",
@@ -323,21 +334,21 @@ def simplify_line(coords: np.ndarray, tol: float) -> np.ndarray:
 
 
 def build(metro: Metro) -> None:
-    walk_el = json.loads((RAW / "region-walk.json").read_text(encoding="utf-8"))["elements"]
+    walk_el = json.loads((bd.RAW / "region-walk.json").read_text(encoding="utf-8"))["elements"]
     minx, miny, maxx, maxy = core_bbox_local()
     big = 1e7
-    net = network.build_network(walk_el, xy_local, (-big, -big, big, big), min_component=40)
+    net = network.build_network(walk_el, bd.xy_local, (-big, -big, big, big), min_component=40)
     print(f"步行网：{len(net['nodes'])} 个节点，{len(net['edges'])} 条边", file=sys.stderr)
 
     # 只保留 30 分钟内可能用到的车站与线段
-    spec = json.loads((RAW / "region-candidates.json").read_text(encoding="utf-8"))
+    spec = json.loads((bd.RAW / "region-candidates.json").read_text(encoding="utf-8"))
     keep = {metro.index[c["name"]] for c in spec["circles"]}
     remap = {k: i for i, k in enumerate(sorted(keep))}
     stations = [
         {
             "n": metro.station_names[k],
-            "p": [dm(metro.xy[k][0]), dm(metro.xy[k][1])],
-            "e": [v for x, y in metro.entrances[k] for v in (dm(x), dm(y))],
+            "p": [bd.dm(metro.xy[k][0]), bd.dm(metro.xy[k][1])],
+            "e": [v for x, y in metro.entrances[k] for v in (bd.dm(x), bd.dm(y))],
         }
         for k in sorted(keep)
     ]
@@ -347,11 +358,11 @@ def build(metro: Metro) -> None:
         for (r, a, b), seg in metro.segments.items():
             if r != ref or a not in keep or b not in keep:
                 continue
-            segs.append({"a": remap[a], "b": remap[b], "p": line_dm(simplify_line(seg, 4.0))})
+            segs.append({"a": remap[a], "b": remap[b], "p": bd.line_dm(simplify_line(seg, 4.0))})
         if segs:
             lines.append({"ref": ref, "name": line["name"], "colour": line["colour"], "speed": metro.speed(ref), "s": segs})
 
-    base = json.loads((RAW / "region-basemap.json").read_text(encoding="utf-8"))["elements"]
+    base = json.loads((bd.RAW / "region-basemap.json").read_text(encoding="utf-8"))["elements"]
     roads = []
     water = []
     cls_of = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2}
@@ -361,16 +372,16 @@ def build(metro: Metro) -> None:
             g = el.get("geometry") or []
             if len(g) < 2:
                 continue
-            x, y = xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
+            x, y = bd.xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
             pts = simplify_line(np.column_stack([x, y]), 6.0)
-            roads.append({"c": cls_of[tags["highway"]], "p": line_dm(pts)})
+            roads.append({"c": cls_of[tags["highway"]], "p": bd.line_dm(pts)})
         elif el["type"] == "way" and tags.get("waterway") == "river":
             g = el.get("geometry") or []
             if len(g) < 2:
                 continue
-            x, y = xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
+            x, y = bd.xy_local(np.array([p["lon"] for p in g]), np.array([p["lat"] for p in g]))
             pts = simplify_line(np.column_stack([x, y]), 6.0)
-            water.append({"l": line_dm(pts), "w": 40})
+            water.append({"l": bd.line_dm(pts), "w": 40})
 
     out = {
         "version": 1,
@@ -385,7 +396,7 @@ def build(metro: Metro) -> None:
         "stations": stations,
         "lines": lines,
         "walk": {
-            "n": [dm(v) for v in net["nodes"].ravel()],
+            "n": [bd.dm(v) for v in net["nodes"].ravel()],
             "e": [int(v) for v in net["edges"].ravel()],
             "s": [int(i) for i in np.flatnonzero(net["steps"])],
         },
@@ -393,7 +404,7 @@ def build(metro: Metro) -> None:
     }
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(
-        f"写出 {OUT.relative_to(ROOT)}：{OUT.stat().st_size / 1e6:.2f} MB，车站 {len(stations)}，线路 {len(lines)}，"
+        f"写出 {OUT.relative_to(bd.ROOT)}：{OUT.stat().st_size / 1e6:.2f} MB，车站 {len(stations)}，线路 {len(lines)}，"
         f"底图道路 {len(roads)}",
         file=sys.stderr,
     )
@@ -402,8 +413,10 @@ def build(metro: Metro) -> None:
 def main() -> None:
     sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     ap = argparse.ArgumentParser()
+    ap.add_argument("--site", default="shizishan", choices=sorted(SITES), help="片区（默认狮子山）")
     ap.add_argument("--candidates", action="store_true", help="只算候选车站与取数范围")
     args = ap.parse_args()
+    configure(get_site(args.site))
     metro = Metro()
     print(f"地铁：{len(metro.station_names)} 站，{len(metro.lines)} 条线，{len(metro.segments)} 个区间", file=sys.stderr)
     if args.candidates:

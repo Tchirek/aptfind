@@ -2,7 +2,7 @@
  * 预计算核心区每个窗位大寒日的日照时数，写出 public/data/sunlight-dahan.bin 和同名 .json。
  * 页面打开时直接加载这份结果，不必在浏览器里算 20 多万个窗位。
  *
- * 用法：npx tsx scripts/precompute-sunlight.ts
+ * 用法：npx tsx scripts/precompute-sunlight.ts [片区]。片区为空时是狮子山，遂宁用 suining。
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,8 @@ import { solarTermUtc, utcToBeijingDate } from '../src/engine/solar';
 import { RULE_DAHAN } from '../src/engine/standard';
 import { SunlightEngine, SunPath } from '../src/engine/sunlight';
 
-const DATA = new URL('../public/data/', import.meta.url);
+const SITE = process.argv[2] ?? '';
+const DATA = new URL(`../public/data/${SITE ? `${SITE}/` : ''}`, import.meta.url);
 const YEAR = 2027;
 
 /** 以 1/4 分钟为单位存成 Uint16，最多 16383 分钟，足够 */
