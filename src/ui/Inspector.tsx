@@ -20,7 +20,7 @@ import { ViewSection } from './ViewSection';
 
 /** 遥感反演、按户数推算或补充轮廓估的楼高，层数前加一个小小的 ~ */
 export const floorsEstimated = (b: Building) =>
-  b.source === 'cbmf' || b.source === 'plan' || b.source === 'overture';
+  b.source === 'cbmf' || b.source === 'plan' || b.source === 'overture' || b.source === 'imagery';
 
 function Floors({ b }: { b: Building }) {
   return (

@@ -681,6 +681,72 @@ def replace_campus_buildings(
     ], stats
 
 
+def add_imagery_buildings(
+    buildings: list[dict],
+    path: Path,
+    core_local,
+    compound_names: list[str],
+) -> tuple[list[dict], Counter]:
+    """把卫星影像 + SAM 自动分割补的轮廓并进现有建筑（推断，非实测）。"""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    tree = STRtree([b["poly"] for b in buildings])
+    added = []
+    skipped = Counter()
+    for f in data.get("features", []):
+        props = f.get("properties", {})
+        if props.get("compound") not in compound_names:
+            skipped["没有地块"] += 1
+            continue
+        try:
+            p = to_local(shape(f["geometry"]))
+        except Exception:
+            skipped["坏轮廓"] += 1
+            continue
+        if p.geom_type != "Polygon":
+            p = max(p.geoms, key=lambda g: g.area)
+        if p.is_empty or p.area < 60 or p.area > 1800:
+            skipped["面积"] += 1
+            continue
+        p = shapely.geometry.polygon.orient(p.simplify(0.4, preserve_topology=True), 1.0)
+        cpt = p.centroid
+        hits = [int(j) for j in tree.query(p, predicate="intersects")]
+        if hits:
+            covered = shapely.union_all([buildings[j]["poly"].intersection(p) for j in hits]).area
+            if covered / p.area > 0.2:
+                skipped["与现有重叠"] += 1
+                continue
+        if any(
+            math.hypot(cpt.x - b["poly"].centroid.x, cpt.y - b["poly"].centroid.y) < 12
+            for b in buildings
+            if b["poly"].centroid.distance(cpt) < 30
+        ):
+            skipped["与现有太近"] += 1
+            continue
+        try:
+            height = float(props["height"])
+            floors = int(props["floors"])
+        except (KeyError, TypeError, ValueError):
+            skipped["没有高度"] += 1
+            continue
+        if height <= 0:
+            skipped["没有高度"] += 1
+            continue
+        added.append(
+            {
+                "id": f"img-{len(added)}",
+                "poly": p,
+                "height": height,
+                "floors": floors,
+                "cls": props.get("cls", "R"),
+                "src": "imagery",
+                "core": bool(core_local.contains(cpt)),
+                "compound": compound_names.index(props["compound"]),
+                "label": None,
+            }
+        )
+    return buildings + added, Counter({"补入": len(added), **skipped})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
@@ -1125,6 +1191,44 @@ def main() -> None:
             b["src"] = "plan"
             applied += 1
         print(f"  单栋高度覆盖：{applied} 栋", file=sys.stderr)
+
+    # ---------------- 卫星影像补充建筑
+    if SITE.imagery_buildings and SITE.imagery_buildings.exists():
+        buildings, idiag = add_imagery_buildings(
+            buildings, SITE.imagery_buildings, core_local, [c["name"] for c in compounds]
+        )
+        print(f"  卫星影像补充：{dict(idiag)}", file=sys.stderr)
+        for b in buildings:
+            if "base" not in b:
+                xs, ys = b["poly"].exterior.coords.xy
+                b["base"] = float(grid.sample(np.asarray(xs), np.asarray(ys)).min())
+        # 影像补的楼按小区公开层数分配塔楼/低层，避免所有补入楼都取最近塔楼的高度
+        by_name = {c["name"]: k for k, c in enumerate(compounds)}
+        for row in plans:
+            names = [n for n in row["names"].split("|") if n in by_name]
+            if not names:
+                continue
+            cap = int(row["max_floors"])
+            want = int(row["towers"])
+            thresh = max(8, cap * 0.7)
+            for name in names:
+                k = by_name[name]
+                members = [b for b in buildings if b["compound"] == k]
+                high = [b for b in members if b["src"] != "imagery" and b["floors"] >= thresh]
+                slots = max(0, want - len(high))
+                low = sorted(b["height"] for b in members if b["src"] != "imagery" and b["floors"] < thresh)
+                low_h = low[len(low) // 2] if low else 18.0
+                imgs = sorted(
+                    [b for b in members if b["src"] == "imagery"],
+                    key=lambda b: -b["poly"].area,
+                )
+                for i, b in enumerate(imgs):
+                    if i < slots:
+                        b["height"] = cap * FLOOR_HEIGHT
+                        b["floors"] = cap
+                    else:
+                        b["height"] = low_h
+                        b["floors"] = max(1, round(low_h / FLOOR_HEIGHT))
 
     # ---------------- 设施
     pois: list[dict] = []

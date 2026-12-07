@@ -31,6 +31,9 @@ pipeline/.venv/Scripts/python pipeline/build_district.py --cbmf <解压出的 Si
 - 遂宁校区的 `school_buildings="pipeline/suining/school_buildings.geojson"`：来自本机 ArcGIS Pro 工程
   `D:\VER2\data\地基+拓扑.gdb` 的 `Ver2BDS` 图层（79 个多边形，剔除通道/天井/运动场后 63 个建筑/构件，带名称与高度）。
   校园内与标定重叠过半的 CBMF/Overture 轮廓会被替换，标定没覆盖到的旧楼保留。
+- 河东一期缺失建筑 `pipeline/suining/imagery_buildings.geojson`：高德卫星影像 z18（约 0.5 m）配准后，
+  用 SAM 自动分割屋顶并过滤树/路/水面，去掉与现有轮廓重叠的掩膜；高度按最近同类楼取，
+  再按 `compound_heights.csv` 的公开塔楼数分配高层/低层。脚本 `pipeline/imagery_buildings.py`、`imagery_refine.py`。
 - 单栋高度覆盖 `pipeline/suining/building_heights.csv`：按楼名指定层数与高度，用于 CBMF 高度明显失真的公共建筑；
   目前只有遂宁市民中心（公开资料地上 4–7 层，取 6 层 24 m 代表值）。
 - 遂宁片区的 `supplement="overture"`：从 Overture Maps 2026-11-18 发布版补 CBMF 没有的建筑轮廓
