@@ -1229,6 +1229,21 @@ def main() -> None:
                     else:
                         b["height"] = low_h
                         b["floors"] = max(1, round(low_h / FLOOR_HEIGHT))
+        # 奥城花园里的圆形楼：影像补入时被当成低层，按公开高层楼层修正
+        round_caps = {"奥城花园北区": 28, "奥城花园南区": 30}
+        round_fixed = 0
+        for b in buildings:
+            if b["src"] != "imagery" or b["compound"] is None:
+                continue
+            cap = round_caps.get(compounds[b["compound"]]["name"])
+            if cap is None or b["poly"].area < 250:
+                continue
+            circ = 4 * math.pi * b["poly"].area / (b["poly"].length**2 + 1e-9)
+            if circ >= 0.7:
+                b["height"] = cap * FLOOR_HEIGHT
+                b["floors"] = cap
+                round_fixed += 1
+        print(f"  奥城圆形高层：{round_fixed} 栋", file=sys.stderr)
 
     # ---------------- 设施
     pois: list[dict] = []
