@@ -1244,36 +1244,52 @@ def main() -> None:
                 b["floors"] = cap
                 round_fixed += 1
         print(f"  奥城圆形高层：{round_fixed} 栋", file=sys.stderr)
-        # 按实际布局校正：左侧 3 栋圆形（4/5/6）+ 右侧 5 栋方形（1/2/30/31/33）为高层
-        for name, cap in (("奥城花园北区", 28), ("奥城花园南区", 30)):
-            k = by_name.get(name)
-            if k is None:
+        # 奥城北区按高德楼号对位：4/5/6 左侧三个圆柱，1/2/30/31/33 右侧 L 形
+        # 楼号来自高德地理编码/门牌；1、2、30、5、6 能直接对上，4/31/33 按相邻楼位补
+        by_id = {b["id"]: b for b in buildings}
+        north = {
+            "1栋": "img-91",
+            "2栋": "img-89",
+            "30栋": "img-19",
+            "31栋": "7402538",
+            "33栋": "7402573",
+            "4栋": "img-115",
+            "5栋": "img-47",
+            "6栋": "img-16",
+        }
+        for label, bid in north.items():
+            b = by_id.get(bid)
+            if b is None:
+                print(f"  奥城北区楼号 {label} 找不到 {bid}", file=sys.stderr)
                 continue
-            members = [b for b in buildings if b["compound"] == k]
-            plan_high = [
-                b for b in members if b["src"] != "imagery" and b["floors"] >= cap - 2
-            ]
-            circles = []
-            for b in members:
-                if b["src"] != "imagery" or b["poly"].area < 250:
+            b["height"] = 28 * FLOOR_HEIGHT
+            b["floors"] = 28
+            b["label"] = label
+        north_ids = set(north.values())
+        k_north = by_name.get("奥城花园北区")
+        if k_north is not None:
+            for b in buildings:
+                if b["compound"] == k_north and b["id"] not in north_ids:
+                    if b["floors"] >= 26:
+                        b["height"] = 6 * FLOOR_HEIGHT
+                        b["floors"] = 6
+        # 南区仍按公开的 8 栋 30 层，不用北区的楼号布局
+        south_high = {
+            "7402068", "7402093", "7402102", "7402119",
+            "7402146", "7402169", "7402188", "7402239",
+        }
+        k_south = by_name.get("奥城花园南区")
+        if k_south is not None:
+            for b in buildings:
+                if b["compound"] != k_south:
                     continue
-                circ = 4 * math.pi * b["poly"].area / (b["poly"].length**2 + 1e-9)
-                if circ >= 0.7:
-                    circles.append(b)
-            chosen = {id(b) for b in sorted(plan_high, key=lambda b: b["poly"].centroid.x, reverse=True)[:5]}
-            chosen |= {id(b) for b in sorted(circles, key=lambda b: b["poly"].centroid.x)[:3]}
-            for b in members:
-                if id(b) in chosen:
-                    b["height"] = cap * FLOOR_HEIGHT
-                    b["floors"] = cap
-                elif b["floors"] >= cap - 2 or id(b) in {id(c) for c in circles}:
+                if b["id"] in south_high:
+                    b["height"] = 30 * FLOOR_HEIGHT
+                    b["floors"] = 30
+                elif b["floors"] >= 28:
                     b["height"] = 6 * FLOOR_HEIGHT
                     b["floors"] = 6
-            print(
-                f"  {name} 高层布局：右侧方形 {len(chosen & {id(b) for b in plan_high})} + 左侧圆形 "
-                f"{len(chosen & {id(b) for b in circles})} = {len(chosen)} 栋",
-                file=sys.stderr,
-            )
+        print("  奥城北区高层：4/5/6 + 1/2/30/31/33；南区 8 栋 30 层", file=sys.stderr)
 
     # ---------------- 设施
     pois: list[dict] = []
