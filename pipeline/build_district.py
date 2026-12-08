@@ -747,48 +747,6 @@ def add_imagery_buildings(
     return buildings + added, Counter({"补入": len(added), **skipped})
 
 
-def apply_layout_towers(
-    buildings: list[dict],
-    path: Path,
-    core_local,
-    compound_names: list[str],
-) -> tuple[list[dict], Counter]:
-    """按高德楼号/布局手工补的塔楼：先清掉塔位上的低矮底盘，再放独立塔楼。"""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    k = compound_names.index("奥城花园北区")
-    added = []
-    for f in data.get("features", []):
-        props = f.get("properties", {})
-        p = to_local(shape(f["geometry"]))
-        if p.is_empty:
-            continue
-        c = p.centroid
-        rad = float(props.get("remove_radius") or 20)
-        kept = []
-        for b in buildings:
-            if b["compound"] == k:
-                near = math.hypot(b["poly"].centroid.x - c.x, b["poly"].centroid.y - c.y) < rad
-                cover = b["poly"].intersection(p).area / max(b["poly"].area, 1e-9)
-                if near or cover > 0.3:
-                    continue
-            kept.append(b)
-        buildings = kept
-        added.append(
-            {
-                "id": f"tower-{len(added)}",
-                "poly": p,
-                "height": float(props["height"]),
-                "floors": int(props["floors"]),
-                "cls": "R",
-                "src": "plan",
-                "core": bool(core_local.contains(c)),
-                "compound": k,
-                "label": props.get("label"),
-            }
-        )
-    return buildings + added, Counter({"塔楼": len(added)})
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
@@ -1271,53 +1229,6 @@ def main() -> None:
                     else:
                         b["height"] = low_h
                         b["floors"] = max(1, round(low_h / FLOOR_HEIGHT))
-        # 奥城花园里的圆形楼：影像补入时被当成低层，按公开高层楼层修正
-        round_caps = {"奥城花园北区": 28, "奥城花园南区": 30}
-        round_fixed = 0
-        for b in buildings:
-            if b["src"] != "imagery" or b["compound"] is None:
-                continue
-            cap = round_caps.get(compounds[b["compound"]]["name"])
-            if cap is None or b["poly"].area < 250:
-                continue
-            circ = 4 * math.pi * b["poly"].area / (b["poly"].length**2 + 1e-9)
-            if circ >= 0.7:
-                b["height"] = cap * FLOOR_HEIGHT
-                b["floors"] = cap
-                round_fixed += 1
-        print(f"  奥城圆形高层：{round_fixed} 栋", file=sys.stderr)
-        # 奥城北区按高德楼号/布局重建塔楼：4/5/6 三个圆柱，1/2/30/31/33 右侧 L 形
-        if SITE.layout_towers and SITE.layout_towers.exists():
-            buildings, tdiag = apply_layout_towers(
-                buildings, SITE.layout_towers, core_local, [c["name"] for c in compounds]
-            )
-            print(f"  奥城北区塔楼：{dict(tdiag)}", file=sys.stderr)
-            k_north = by_name.get("奥城花园北区")
-            for b in buildings:
-                if b["id"].startswith("tower-"):
-                    if "base" not in b:
-                        xs, ys = b["poly"].exterior.coords.xy
-                        b["base"] = float(grid.sample(np.asarray(xs), np.asarray(ys)).min())
-                elif b["compound"] == k_north and b["floors"] >= 26:
-                    b["height"] = 6 * FLOOR_HEIGHT
-                    b["floors"] = 6
-        # 南区仍按公开的 8 栋 30 层，不用北区的楼号布局
-        south_high = {
-            "7402068", "7402093", "7402102", "7402119",
-            "7402146", "7402169", "7402188", "7402239",
-        }
-        k_south = by_name.get("奥城花园南区")
-        if k_south is not None:
-            for b in buildings:
-                if b["compound"] != k_south:
-                    continue
-                if b["id"] in south_high:
-                    b["height"] = 30 * FLOOR_HEIGHT
-                    b["floors"] = 30
-                elif b["floors"] >= 28:
-                    b["height"] = 6 * FLOOR_HEIGHT
-                    b["floors"] = 6
-        print("  奥城北区高层：4/5/6 + 1/2/30/31/33；南区 8 栋 30 层", file=sys.stderr)
 
     # ---------------- 设施
     pois: list[dict] = []
