@@ -1244,6 +1244,36 @@ def main() -> None:
                 b["floors"] = cap
                 round_fixed += 1
         print(f"  奥城圆形高层：{round_fixed} 栋", file=sys.stderr)
+        # 按实际布局校正：左侧 3 栋圆形（4/5/6）+ 右侧 5 栋方形（1/2/30/31/33）为高层
+        for name, cap in (("奥城花园北区", 28), ("奥城花园南区", 30)):
+            k = by_name.get(name)
+            if k is None:
+                continue
+            members = [b for b in buildings if b["compound"] == k]
+            plan_high = [
+                b for b in members if b["src"] != "imagery" and b["floors"] >= cap - 2
+            ]
+            circles = []
+            for b in members:
+                if b["src"] != "imagery" or b["poly"].area < 250:
+                    continue
+                circ = 4 * math.pi * b["poly"].area / (b["poly"].length**2 + 1e-9)
+                if circ >= 0.7:
+                    circles.append(b)
+            chosen = {id(b) for b in sorted(plan_high, key=lambda b: b["poly"].centroid.x, reverse=True)[:5]}
+            chosen |= {id(b) for b in sorted(circles, key=lambda b: b["poly"].centroid.x)[:3]}
+            for b in members:
+                if id(b) in chosen:
+                    b["height"] = cap * FLOOR_HEIGHT
+                    b["floors"] = cap
+                elif b["floors"] >= cap - 2 or id(b) in {id(c) for c in circles}:
+                    b["height"] = 6 * FLOOR_HEIGHT
+                    b["floors"] = 6
+            print(
+                f"  {name} 高层布局：右侧方形 {len(chosen & {id(b) for b in plan_high})} + 左侧圆形 "
+                f"{len(chosen & {id(b) for b in circles})} = {len(chosen)} 栋",
+                file=sys.stderr,
+            )
 
     # ---------------- 设施
     pois: list[dict] = []
