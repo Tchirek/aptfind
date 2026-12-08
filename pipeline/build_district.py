@@ -747,6 +747,48 @@ def add_imagery_buildings(
     return buildings + added, Counter({"补入": len(added), **skipped})
 
 
+def apply_layout_towers(
+    buildings: list[dict],
+    path: Path,
+    core_local,
+    compound_names: list[str],
+) -> tuple[list[dict], Counter]:
+    """按高德楼号/布局手工补的塔楼：先清掉塔位上的低矮底盘，再放独立塔楼。"""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    k = compound_names.index("奥城花园北区")
+    added = []
+    for f in data.get("features", []):
+        props = f.get("properties", {})
+        p = to_local(shape(f["geometry"]))
+        if p.is_empty:
+            continue
+        c = p.centroid
+        rad = float(props.get("remove_radius") or 20)
+        kept = []
+        for b in buildings:
+            if b["compound"] == k:
+                near = math.hypot(b["poly"].centroid.x - c.x, b["poly"].centroid.y - c.y) < rad
+                cover = b["poly"].intersection(p).area / max(b["poly"].area, 1e-9)
+                if near or cover > 0.3:
+                    continue
+            kept.append(b)
+        buildings = kept
+        added.append(
+            {
+                "id": f"tower-{len(added)}",
+                "poly": p,
+                "height": float(props["height"]),
+                "floors": int(props["floors"]),
+                "cls": "R",
+                "src": "plan",
+                "core": bool(core_local.contains(c)),
+                "compound": k,
+                "label": props.get("label"),
+            }
+        )
+    return buildings + added, Counter({"塔楼": len(added)})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cbmf", required=True, type=Path, help="CBMF 四川 Sichuan.gdb 目录")
@@ -1244,35 +1286,21 @@ def main() -> None:
                 b["floors"] = cap
                 round_fixed += 1
         print(f"  奥城圆形高层：{round_fixed} 栋", file=sys.stderr)
-        # 奥城北区按高德楼号对位：4/5/6 左侧三个圆柱，1/2/30/31/33 右侧 L 形
-        # 楼号来自高德地理编码/门牌；1、2、30、5、6 能直接对上，4/31/33 按相邻楼位补
-        by_id = {b["id"]: b for b in buildings}
-        north = {
-            "1栋": "img-91",
-            "2栋": "img-89",
-            "30栋": "img-19",
-            "31栋": "7402538",
-            "33栋": "7402573",
-            "4栋": "img-115",
-            "5栋": "img-47",
-            "6栋": "img-16",
-        }
-        for label, bid in north.items():
-            b = by_id.get(bid)
-            if b is None:
-                print(f"  奥城北区楼号 {label} 找不到 {bid}", file=sys.stderr)
-                continue
-            b["height"] = 28 * FLOOR_HEIGHT
-            b["floors"] = 28
-            b["label"] = label
-        north_ids = set(north.values())
-        k_north = by_name.get("奥城花园北区")
-        if k_north is not None:
+        # 奥城北区按高德楼号/布局重建塔楼：4/5/6 三个圆柱，1/2/30/31/33 右侧 L 形
+        if SITE.layout_towers and SITE.layout_towers.exists():
+            buildings, tdiag = apply_layout_towers(
+                buildings, SITE.layout_towers, core_local, [c["name"] for c in compounds]
+            )
+            print(f"  奥城北区塔楼：{dict(tdiag)}", file=sys.stderr)
+            k_north = by_name.get("奥城花园北区")
             for b in buildings:
-                if b["compound"] == k_north and b["id"] not in north_ids:
-                    if b["floors"] >= 26:
-                        b["height"] = 6 * FLOOR_HEIGHT
-                        b["floors"] = 6
+                if b["id"].startswith("tower-"):
+                    if "base" not in b:
+                        xs, ys = b["poly"].exterior.coords.xy
+                        b["base"] = float(grid.sample(np.asarray(xs), np.asarray(ys)).min())
+                elif b["compound"] == k_north and b["floors"] >= 26:
+                    b["height"] = 6 * FLOOR_HEIGHT
+                    b["floors"] = 6
         # 南区仍按公开的 8 栋 30 层，不用北区的楼号布局
         south_high = {
             "7402068", "7402093", "7402102", "7402119",

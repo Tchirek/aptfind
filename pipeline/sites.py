@@ -55,6 +55,8 @@ class Site:
     building_heights: Path | None = None
     # 卫星影像 + SAM 自动分割补的河东一期建筑轮廓（推断，非实测）
     imagery_buildings: Path | None = None
+    # 按高德楼号/实地布局手工补的塔楼（奥城北区 4/5/6 + 1/2/30/31/33）
+    layout_towers: Path | None = None
     credits: tuple[str, ...] = ()
 
     @property
@@ -126,6 +128,7 @@ SUINING_SITE = Site(
     school_buildings=SUINING / "school_buildings.geojson",
     building_heights=SUINING / "building_heights.csv",
     imagery_buildings=SUINING / "imagery_buildings.geojson",
+    layout_towers=SUINING / "aocheng_towers.geojson",
     credits=(
         "建筑：CBMF 影像较早；用 Overture Maps（2026-11-18 发布版，East Asian Buildings，CC BY 4.0）"
         "补了 CBMF 没有的楼；川师大遂宁校区改用本机 ArcGIS Pro 的学校建筑标定（Ver2BDS，63 个建筑/构件，"
